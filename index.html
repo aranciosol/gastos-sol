@@ -26,7 +26,7 @@ h1,h2,h3{font-family:var(--fd);text-wrap:balance;margin:0}.num{font-variant-nume
 .wrap{max-width:640px;margin:0 auto;padding:16px 16px 64px}
 header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0 14px}
 header h1{font-size:26px;letter-spacing:-.01em}
-.sync{font-size:12px;color:var(--mut);display:flex;align-items:center;gap:6px}
+.sync{font-size:12px;color:var(--mut);display:flex;align-items:center;gap:6px;max-width:230px;line-height:1.25}
 .sync i{width:8px;height:8px;border-radius:50%;background:var(--mut);display:inline-block}
 .sync.ok i{background:var(--ok)}
 .tabs{display:flex;gap:4px;background:var(--soft);padding:4px;border-radius:14px;position:sticky;top:8px;z-index:5}
@@ -255,7 +255,7 @@ async function upsert(coleccion,id,data,item){
     if(error)throw error;
     if(item){delete item.local;cache();}
     setSync(true);
-  }catch(e){if(item){item.local=true;cache();}setSync(false,'Sin conexión: guardado en este dispositivo');}
+  }catch(e){if(item){item.local=true;cache();}setSync(false,'No se pudo guardar: '+((e&&e.message)||'sin conexión'));console.error(e);}
 }
 function put(name,item){
   const i=S[name].findIndex(x=>x.id===item.id);
@@ -277,7 +277,7 @@ async function cargar(){
   if(!USER)return;
   const pend={movs:S.movs.filter(i=>i.local),deudas:S.deudas.filter(i=>i.local),amigos:S.amigos.filter(i=>i.local)};
   const {data,error}=await sb.from(TABLA).select('coleccion,id,data');
-  if(error){setSync(false,'Sin conexión: mostrando lo guardado en este dispositivo');return;}
+  if(error){setSync(false,'Error de Supabase: '+(error.message||error.code||'desconocido'));console.error(error);return;}
   const n={movs:[],deudas:[],amigos:[]};let cfg=null;
   data.forEach(r=>{
     if(r.coleccion==='cfg'){if(r.id==='main')cfg=r.data;}
@@ -325,9 +325,15 @@ $('l-new').addEventListener('click',async()=>{
 });
 $('salir').addEventListener('click',async()=>{await sb.auth.signOut();});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&USER)cargar();});
-(function iniciar(){
-  if(!CFG.SUPABASE_URL||!CFG.SUPABASE_KEY||CFG.SUPABASE_URL.indexOf('PEGAR')>=0||typeof supabase==='undefined'){
-    mostrarLogin('Falta configurar la app: completá config.js con los datos de Supabase.');$('f-login').querySelectorAll('input,button').forEach(x=>x.disabled=true);return;
+function cargarLib(src){return new Promise(res=>{const t=document.createElement('script');t.src=src;t.onload=()=>res(true);t.onerror=()=>res(false);document.head.appendChild(t);});}
+(async function iniciar(){
+  const bloquear=m=>{mostrarLogin(m);$('f-login').querySelectorAll('input,button').forEach(x=>x.disabled=true);};
+  if(!CFG.SUPABASE_URL||!CFG.SUPABASE_KEY||CFG.SUPABASE_URL.indexOf('PEGAR')>=0){
+    bloquear('Falta configurar la app: config.js no tiene los datos de Supabase, o el navegador muestra una versión vieja. Recargá sin caché (Cmd+Shift+R).');return;
+  }
+  if(typeof supabase==='undefined')await cargarLib('https://unpkg.com/@supabase/supabase-js@2.45.4/dist/umd/supabase.js');
+  if(typeof supabase==='undefined'){
+    bloquear('No se pudo cargar la librería de Supabase. Si tenés un bloqueador de anuncios, desactivalo para esta página y recargá.');return;
   }
   sb=supabase.createClient(CFG.SUPABASE_URL,CFG.SUPABASE_KEY);
   sb.auth.onAuthStateChange((ev)=>{if(ev==='SIGNED_OUT')mostrarLogin();});
